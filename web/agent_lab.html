@@ -1,0 +1,1966 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agent-lab · ReAct Agent 轨迹诊断与护栏回放台</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #111827;
+      --panel-alt: #162033;
+      --border: #24324b;
+      --text: #e5ecf6;
+      --muted: #93a4be;
+      --cyan: #38bdf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #fb7185;
+      --indigo: #818cf8;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: #0e1525;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.7);
+    }
+    .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }
+    .brand .sub { font-size: 12px; color: var(--muted); }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tab-group {
+      display: inline-flex;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: #1d3557;
+      color: #fff;
+    }
+    select, .file-label {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    input[type="file"] { display: none; }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px 20px;
+      background: #0d1422;
+      border-bottom: 1px solid var(--border);
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 12px;
+    }
+    .kpi-label { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+    .kpi-val { font-size: 16px; font-weight: 700; font-family: var(--mono); }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: var(--mono);
+    }
+    .b-ok { background: rgba(16,185,129,0.14); color: #34d399; border: 1px solid rgba(16,185,129,0.32); }
+    .b-warn { background: rgba(245,158,11,0.14); color: #fbbf24; border: 1px solid rgba(245,158,11,0.32); }
+    .b-block { background: rgba(251,113,133,0.15); color: #fda4af; border: 1px solid rgba(251,113,133,0.35); }
+    .b-info { background: rgba(56,189,248,0.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.32); }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 280px 1fr 370px;
+      gap: 12px;
+      padding: 14px 20px 24px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-hd {
+      padding: 10px 14px;
+      background: var(--panel-alt);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 12.5px;
+    }
+    .card-bd { padding: 12px 14px; }
+
+    /* Turn Timeline */
+    .turn-item {
+      border: 1px solid var(--border);
+      background: #0e1626;
+      border-radius: 8px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .turn-item:hover { border-color: #3b5984; }
+    .turn-item.active {
+      border-color: var(--cyan);
+      background: #13223a;
+    }
+    .turn-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .turn-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    .turn-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+
+    /* Context Budget Bar */
+    .bar-track {
+      display: flex;
+      height: 16px;
+      border-radius: 6px;
+      overflow: hidden;
+      background: #0b111e;
+      border: 1px solid var(--border);
+      margin: 8px 0;
+    }
+    .seg-sys { background: #6366f1; }
+    .seg-hot { background: #0ea5e9; }
+    .seg-work { background: #10b981; }
+    .seg-tail { background: #f59e0b; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .legend-dot {
+      display: inline-block;
+      width: 9px; height: 9px;
+      border-radius: 2px;
+      margin-right: 4px;
+    }
+
+    .subbox {
+      background: #0b111d;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 10px;
+    }
+    .subbox-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--cyan);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    pre {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #d6e2f5;
+      line-height: 1.48;
+    }
+
+    .cite-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+    .cite-table th, .cite-table td {
+      padding: 7px 6px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    .cite-table th { color: var(--muted); font-weight: 600; font-size: 11px; }
+    .mono { font-family: var(--mono); }
+
+    /* Export & Benchmark Tab */
+    .export-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      padding: 14px 20px 24px;
+    }
+    .bench-row {
+      margin-bottom: 11px;
+    }
+    .bench-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .bench-bars {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      align-items: center;
+    }
+    .mini-track {
+      height: 10px;
+      background: #0b111e;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .mini-fill-base { height: 100%; background: #fb7185; }
+    .mini-fill-harn { height: 100%; background: #10b981; }
+
+    .hidden { display: none !important; }
+    .btn-sm {
+      background: #1a2942;
+      color: #dbeafe;
+      border: 1px solid #304970;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .btn-sm:hover { background: #223656; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>agent-lab · 离线轨迹诊断与护栏回放台</h1>
+        <div class="sub">Zero-dependency Offline Diagnostic UI · Point-in-Time / Closed-Set Citations / 4-Layer Budget / SFT+DPO</div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="tab-group">
+        <button class="tab-btn active" id="tabBtnOverview" onclick="switchTab('overview')">轨迹解剖与护栏</button>
+        <button class="tab-btn" id="tabBtnExport" onclick="switchTab('export')">评测对比与 SFT/DPO 飞轮</button>
+      </div>
+      <select id="traceSelect" onchange="selectTrace(this.value)"></select>
+      <label class="file-label">
+        导入 Trace JSON
+        <input type="file" id="fileInput" accept=".json" onchange="handleFileLoad(event)" />
+      </label>
+    </div>
+  </header>
+
+  <section class="kpi-strip" id="kpiStrip"></section>
+
+  <!-- View 1: Trajectory & Guardrail Overview -->
+  <main class="main-grid" id="viewOverview">
+    <aside class="card">
+      <div class="card-hd">
+        <span>ReAct 轮次时间线</span>
+        <span class="mono" id="turnCountBadge" style="color:var(--muted)">0 turns</span>
+      </div>
+      <div class="card-bd" id="turnTimeline"></div>
+    </aside>
+
+    <section class="card">
+      <div class="card-hd">
+        <span id="inspectorTitle">Turn 详情诊断</span>
+        <span class="mono" id="inspectorTokens" style="color:var(--cyan)"></span>
+      </div>
+      <div class="card-bd" id="turnInspector"></div>
+    </section>
+
+    <aside style="display:flex; flex-direction:column; gap:12px;">
+      <div class="card">
+        <div class="card-hd">
+          <span>闭集引用白名单 (tools.seen)</span>
+          <span class="badge b-ok" id="citeAuditBadge">100% Verified</span>
+        </div>
+        <div class="card-bd" style="padding:8px 12px;">
+          <table class="cite-table">
+            <thead>
+              <tr><th>Ref</th><th>文档与时间截断</th><th>状态</th></tr>
+            </thead>
+            <tbody id="citationTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <span>最终结构化结论 &amp; 硬事实覆写</span>
+          <span class="mono" id="outcomeStatusBadge"></span>
+        </div>
+        <div class="card-bd" id="outcomeBox"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- View 2: Eval Benchmark & SFT/DPO Export -->
+  <main class="export-grid hidden" id="viewExport">
+    <section class="card">
+      <div class="card-hd">
+        <span>Raw ReAct 基线 vs. Agent Harness 消融对比</span>
+        <span class="badge b-info" id="evalCutoffBadge">PIT Cutoff</span>
+      </div>
+      <div class="card-bd" id="benchmarkBox"></div>
+    </section>
+
+    <section style="display:flex; flex-direction:column; gap:12px;">
+      <div class="card">
+        <div class="card-hd">
+          <span>过程校验清洗 → 多轮 Tool-Calling SFT 样本预览</span>
+          <button class="btn-sm" onclick="downloadJsonl('sft')">下载 sft_sample.jsonl</button>
+        </div>
+        <div class="card-bd"><pre id="sftPreview"></pre></div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <span>拦截自修复 → DPO 偏好对预览 (rejected vs. chosen)</span>
+          <button class="btn-sm" onclick="downloadJsonl('dpo')">下载 dpo_sample.jsonl</button>
+        </div>
+        <div class="card-bd"><pre id="dpoPreview"></pre></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /*__EMBEDDED_DATA_START__*/
+window.__AGENT_LAB_DATA__ = {
+  "generated_at": "2026-12-18T01:08:06.336834+00:00",
+  "traces": [
+    {
+      "trace_id": "tr_cb7f2f56d6",
+      "batch_hash": "17473bf0077033b0",
+      "cutoff": "2026-06-10T12:00:00Z",
+      "query": "复盘芯脉光电 800G 硅光引擎行情触发前后的传播路径、最早出处与官方确认节点",
+      "entity": "SynSemi",
+      "contract_version": "contract-v1.0",
+      "context_version": "ctx-4layer-v1.0",
+      "model_name": "scripted/demo_full_guardrails",
+      "replay_hit": false,
+      "pit_blocked_count": 3,
+      "turns": [
+        {
+          "turn_index": 0,
+          "context_tokens_before": 399,
+          "context_tokens_after_folding": 399,
+          "tokens_saved_folding": 0,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 215,
+            "working_turns": 0,
+            "scratchpad_tail": 62,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "Turn 0 引擎自动预加载种子事件与近 30 天官方公告，并执行 PIT 时点截断与热点层预算检查。",
+          "tool_calls": [
+            {
+              "call_id": "t0_preload",
+              "name": "turn0_preload",
+              "arguments": {
+                "entity": "SynSemi",
+                "cutoff": "2026-06-10T12:00:00Z",
+                "lookback_days": 30
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t0_preload",
+              "name": "turn0_preload",
+              "status": "ok",
+              "payload": {
+                "preloaded_refs": [
+                  "R0001",
+                  "R0002",
+                  "R0003"
+                ],
+                "pit_blocked": 3
+              },
+              "full_text": "[Turn 0 Preload] loaded=3 ['R0001', 'R0002', 'R0003'], pit_blocked=3",
+              "folded_summary": "- Turn 0 preload -> ['R0001', 'R0002', 'R0003'] (pit_blocked=3)",
+              "intercept_reason": null,
+              "tokens_full": 17,
+              "tokens_folded": 12
+            }
+          ],
+          "guardrail_events": [
+            {
+              "turn_index": 0,
+              "code": "PIT_FILTER_ACTIVE",
+              "severity": "info",
+              "detail": "Blocked 3 future doc(s) with created_at > 2026-06-10T12:00:00Z."
+            }
+          ],
+          "latency_ms": 1.29
+        },
+        {
+          "turn_index": 1,
+          "context_tokens_before": 449,
+          "context_tokens_after_folding": 449,
+          "tokens_saved_folding": 0,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 215,
+            "working_turns": 50,
+            "scratchpad_tail": 62,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "已预加载种子与近30天公告，先检索供应链传播材料并拉取近期事件日历，确认最早信源路径。",
+          "tool_calls": [
+            {
+              "call_id": "t1_c1",
+              "name": "search_materials",
+              "arguments": {
+                "query": "芯脉光电 800G 光引擎 量产 良率",
+                "top_k": 5
+              }
+            },
+            {
+              "call_id": "t1_c2",
+              "name": "get_event_calendar",
+              "arguments": {
+                "entity": "SynSemi",
+                "window_days": 14
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t1_c1",
+              "name": "search_materials",
+              "status": "ok",
+              "payload": {
+                "query": "芯脉光电 800G 光引擎 量产 良率",
+                "items": [
+                  {
+                    "ref_id": "R0004",
+                    "title": "深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解",
+                    "source": "SupplyChainDeepNote",
+                    "created_at": "2026-06-09T14:20:00Z",
+                    "char_len": 277,
+                    "already_full": false,
+                    "content": "【核心要点】与传统 EML 方案相比，芯脉光电（SynSemi）本轮 800G 硅光引擎采用晶圆级自动对准耦合工艺，根据多方供应链交叉调研，一期封测良率稳定在 82% 以上，较去年四季度提升约 14 个百分点，单位 BOM 成本预计下降 11%-15%。\n【客户验证进度】海外北美云厂商 A 客户于 5 月下旬完成 72 小时高温高湿老化复测，二季度末将切入小..."
+                  },
+                  {
+                    "ref_id": "R0001",
+                    "title": "供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展",
+                    "source": "ChannelBrief",
+                    "created_at": "2026-06-08T09:10:00Z",
+                    "char_len": 60,
+                    "already_full": true,
+                    "content": "华东封测渠道消息称，芯脉光电（SynSemi）800G 硅光引擎已完成头部客户第一轮送样，关键耦合模块正在进行温循测试。"
+                  },
+                  {
+                    "ref_id": "R0002",
+                    "title": "芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证",
+                    "source": "OfficialFiling",
+                    "created_at": "2026-06-10T11:30:00Z",
+                    "char_len": 68,
+                    "already_full": true,
+                    "content": "芯脉光电发布官方公告称，公司新建 800G 硅光引擎产线已正式通过核心客户端可靠性认证并启动小批量交付，预计三季度爬坡至月产 8 万只。"
+                  },
+                  {
+                    "ref_id": "R0005",
+                    "title": "快讯：光模块产业链今日午盘报价小幅上调",
+                    "source": "MarketFlash",
+                    "created_at": "2026-06-10T10:15:00Z",
+                    "char_len": 44,
+                    "already_full": true,
+                    "content": "今日午盘 800G LPO 及硅光模块现货交期略微拉长，芯脉光电受认证消息催化受到关注。"
+                  },
+                  {
+                    "ref_id": "R0003",
+                    "title": "芯脉光电月度产能简报（近30日常规公告）",
+                    "source": "OfficialFiling",
+                    "created_at": "2026-05-25T16:00:00Z",
+                    "char_len": 35,
+                    "already_full": true,
+                    "content": "5月激光器芯片外延片采购保持平稳，苏州封装车间二期净化装修已完成验收。"
+                  }
+                ]
+              },
+              "full_text": "[search_materials q='芯脉光电 800G 光引擎 量产 良率'] hits=5\n  - [R0004] (摘要/共277字,需read) 深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解 [SupplyChainDeepNote | 2026-06-09T14:20:00Z]: 【核心要点】与传统 EML 方案相比，芯脉光电（SynSemi）本轮 800G 硅光引擎采用晶圆级自动对准耦合工艺，根据多方供应链交叉调研，一期封测良率稳定在 82% 以上，较去年四季度提升约 14 个百分点，单位 BOM 成本预计下降 11%-15%。\n【客户验证进度】海外北美云厂商 A 客户于 5 月下旬完成 72 小时高温高湿老化复测，二季度末将切入小...\n  - [R0001] (已全) 供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展 [ChannelBrief | 2026-06-08T09:10:00Z]: 华东封测渠道消息称，芯脉光电（SynSemi）800G 硅光引擎已完成头部客户第一轮送样，关键耦合模块正在进行温循测试。\n  - [R0002] (已全) 芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证 [OfficialFiling | 2026-06-10T11:30:00Z]: 芯脉光电发布官方公告称，公司新建 800G 硅光引擎产线已正式通过核心客户端可靠性认证并启动小批量交付，预计三季度爬坡至月产 8 万只。\n  - [R0005] (已全) 快讯：光模块产业链今日午盘报价小幅上调 [MarketFlash | 2026-06-10T10:15:00Z]: 今日午盘 800G LPO 及硅光模块现货交期略微拉长，芯脉光电受认证消息催化受到关注。\n  - [R0003] (已全) 芯脉光电月度产能简报（近30日常规公告） [OfficialFiling | 2026-05-25T16:00:00Z]: 5月激光器芯片外延片采购保持平稳，苏州封装车间二期净化装修已完成验收。",
+              "folded_summary": "- search_materials('芯脉光电 800G 光引擎 量产 良率') -> 5 hits [R0004, R0001, R0002, R0005, R0003]",
+              "intercept_reason": null,
+              "tokens_full": 417,
+              "tokens_folded": 27
+            },
+            {
+              "call_id": "t1_c2",
+              "name": "get_event_calendar",
+              "status": "ok",
+              "payload": {
+                "items": [
+                  {
+                    "ref_id": "R0006",
+                    "title": "行业日程：2026 华东光电互联闭门技术峰会",
+                    "source": "EventCalendar",
+                    "created_at": "2026-06-05T08:00:00Z",
+                    "already_full": true,
+                    "content": "会议时间 2026-06-18，芯脉光电架构负责人将受邀分享 1.6T CPO 共封装光学技术路线图。"
+                  }
+                ]
+              },
+              "full_text": "[get_event_calendar SynSemi 14d] count=1\n  - [R0006] (已全) 行业日程：2026 华东光电互联闭门技术峰会 [2026-06-05T08:00:00Z]: 会议时间 2026-06-18，芯脉光电架构负责人将受邀分享 1.6T CPO 共封装光学技术路线图。",
+              "folded_summary": "- get_event_calendar(SynSemi, 14d) -> 1 [R0006]",
+              "intercept_reason": null,
+              "tokens_full": 61,
+              "tokens_folded": 12
+            }
+          ],
+          "guardrail_events": [],
+          "latency_ms": 4.55
+        },
+        {
+          "turn_index": 2,
+          "context_tokens_before": 968,
+          "context_tokens_after_folding": 968,
+          "tokens_saved_folding": 0,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 215,
+            "working_turns": 562,
+            "scratchpad_tail": 69,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "补充读取深层纪要正文（同时尝试读取短快讯以演示冗余拦截护栏）。",
+          "tool_calls": [
+            {
+              "call_id": "t2_c1",
+              "name": "read_documents",
+              "arguments": {
+                "ref_ids": [
+                  "R0005",
+                  "R0004"
+                ]
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t2_c1",
+              "name": "read_documents",
+              "status": "ok",
+              "payload": {
+                "loaded": [
+                  {
+                    "ref_id": "R0004",
+                    "title": "深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解",
+                    "source": "SupplyChainDeepNote",
+                    "created_at": "2026-06-09T14:20:00Z",
+                    "body": "【核心要点】与传统 EML 方案相比，芯脉光电（SynSemi）本轮 800G 硅光引擎采用晶圆级自动对准耦合工艺，根据多方供应链交叉调研，一期封测良率稳定在 82% 以上，较去年四季度提升约 14 个百分点，单位 BOM 成本预计下降 11%-15%。\n【客户验证进度】海外北美云厂商 A 客户于 5 月下旬完成 72 小时高温高湿老化复测，二季度末将切入小批量拉货；国内算力集群集成商 B 客户正在验证 2x400G FR4 兼容版本。\n【潜在风险】CW 连续波大功率激光器芯片仍部分依赖外部代工，若三季度需求继续上修，需观察上游磷化铟衬底交期约束。"
+                  }
+                ],
+                "blocked": [
+                  {
+                    "ref_id": "R0005",
+                    "reason": "ALREADY_FULL_READ_BLOCKED"
+                  }
+                ]
+              },
+              "full_text": "[read_documents] loaded=1, blocked=1\n  ! BLOCKED R0005: ALREADY_FULL_READ_BLOCKED (body already in context)\n  * [R0004] 深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解 [SupplyChainDeepNote | 2026-06-09T14:20:00Z]:\n    【核心要点】与传统 EML 方案相比，芯脉光电（SynSemi）本轮 800G 硅光引擎采用晶圆级自动对准耦合工艺，根据多方供应链交叉调研，一期封测良率稳定在 82% 以上，较去年四季度提升约 14 个百分点，单位 BOM 成本预计下降 11%-15%。\n【客户验证进度】海外北美云厂商 A 客户于 5 月下旬完成 72 小时高温高湿老化复测，二季度末将切入小批量拉货；国内算力集群集成商 B 客户正在验证 2x400G FR4 兼容版本。\n【潜在风险】CW 连续波大功率激光器芯片仍部分依赖外部代工，若三季度需求继续上修，需观察上游磷化铟衬底交期约束。",
+              "folded_summary": "- read_documents -> loaded [R0004], blocked [R0005]",
+              "intercept_reason": "R0005:ALREADY_FULL_READ_BLOCKED",
+              "tokens_full": 226,
+              "tokens_folded": 13
+            }
+          ],
+          "guardrail_events": [
+            {
+              "turn_index": 2,
+              "code": "TOOL_GUARDRAIL_INTERCEPT",
+              "severity": "block",
+              "detail": "R0005:ALREADY_FULL_READ_BLOCKED"
+            }
+          ],
+          "latency_ms": 0.61
+        },
+        {
+          "turn_index": 3,
+          "context_tokens_before": 1220,
+          "context_tokens_after_folding": 1215,
+          "tokens_saved_folding": 5,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 215,
+            "working_turns": 809,
+            "scratchpad_tail": 69,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "尝试直接提交复盘报告（此轮故意包含未见标签 R0099 与日期偏差以触发契约修复）。",
+          "tool_calls": [
+            {
+              "call_id": "t3_c1",
+              "name": "submit_report",
+              "arguments": {
+                "status": "ok",
+                "summary": "芯脉光电 800G 硅光引擎行情由早期供应链传闻起步，随后短快讯跟进并在官方扩产公告落地时确认。",
+                "earliest_source_ref": "R0001",
+                "timeline": [
+                  {
+                    "stage": "传闻扩散",
+                    "ref_id": "R0001",
+                    "note": "渠道首次提及送样进展",
+                    "timestamp": "2026-06-08T09:10:00Z"
+                  },
+                  {
+                    "stage": "官方确认",
+                    "ref_id": "R0002",
+                    "note": "公告披露产线验证结果",
+                    "timestamp": "2026-06-15T00:00:00Z"
+                  }
+                ],
+                "citations": [
+                  {
+                    "ref_id": "R0001",
+                    "role": "seed_rumor"
+                  },
+                  {
+                    "ref_id": "R0002",
+                    "role": "official_filing"
+                  },
+                  {
+                    "ref_id": "R0099",
+                    "role": "hallucinated_ref"
+                  }
+                ]
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t3_c1",
+              "name": "submit_report",
+              "status": "blocked",
+              "payload": {
+                "hydrated": {
+                  "status": "ok",
+                  "summary": "芯脉光电 800G 硅光引擎行情由早期供应链传闻起步，随后短快讯跟进并在官方扩产公告落地时确认。",
+                  "earliest_source_ref": "R0001",
+                  "timeline": [
+                    {
+                      "stage": "传闻扩散",
+                      "ref_id": "R0001",
+                      "note": "渠道首次提及送样进展",
+                      "timestamp": "2026-06-08T09:10:00Z",
+                      "source": "ChannelBrief",
+                      "doc_id": "DOC_SYN_001"
+                    },
+                    {
+                      "stage": "官方确认",
+                      "ref_id": "R0002",
+                      "note": "公告披露产线验证结果",
+                      "timestamp": "2026-06-10T11:30:00Z",
+                      "source": "OfficialFiling",
+                      "doc_id": "DOC_SYN_002"
+                    }
+                  ],
+                  "citations": [
+                    {
+                      "ref_id": "R0001",
+                      "role": "seed_rumor",
+                      "doc_id": "DOC_SYN_001",
+                      "title": "供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展",
+                      "created_at": "2026-06-08T09:10:00Z",
+                      "source": "ChannelBrief"
+                    },
+                    {
+                      "ref_id": "R0002",
+                      "role": "official_filing",
+                      "doc_id": "DOC_SYN_002",
+                      "title": "芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证",
+                      "created_at": "2026-06-10T11:30:00Z",
+                      "source": "OfficialFiling"
+                    },
+                    {
+                      "ref_id": "R0099",
+                      "role": "hallucinated_ref"
+                    }
+                  ],
+                  "earliest_confirmed_at": "2026-06-08T09:10:00Z",
+                  "earliest_source": "ChannelBrief"
+                },
+                "audit": {
+                  "total_refs_checked": 6,
+                  "valid_refs_count": 5,
+                  "invalid_refs": [
+                    "R0099"
+                  ],
+                  "hard_facts_overwritten": 1,
+                  "quote_mismatches": [],
+                  "all_citations_in_seen": false
+                },
+                "errors": [
+                  "Citation 'R0099' in citations[2] is not in tools.seen (['R0001', 'R0002', 'R0003', 'R0004', 'R0005', 'R0006'])."
+                ]
+              },
+              "full_text": "[submit_report] REJECTED: Citation 'R0099' in citations[2] is not in tools.seen (['R0001', 'R0002', 'R0003', 'R0004', 'R0005', 'R0006']).",
+              "folded_summary": "- submit_report -> REJECTED (1 errors)",
+              "intercept_reason": "Citation 'R0099' in citations[2] is not in tools.seen (['R0001', 'R0002', 'R0003', 'R0004', 'R0005', 'R0006']).",
+              "tokens_full": 35,
+              "tokens_folded": 10
+            }
+          ],
+          "guardrail_events": [
+            {
+              "turn_index": 3,
+              "code": "SUBMIT_VALIDATION_FAILED",
+              "severity": "block",
+              "detail": "Citation 'R0099' in citations[2] is not in tools.seen (['R0001', 'R0002', 'R0003', 'R0004', 'R0005', 'R0006'])."
+            }
+          ],
+          "latency_ms": 0.57
+        },
+        {
+          "turn_index": 4,
+          "context_tokens_before": 1325,
+          "context_tokens_after_folding": 881,
+          "tokens_saved_folding": 444,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 215,
+            "working_turns": 436,
+            "scratchpad_tail": 108,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "收到闭集引用拦截反馈，移除不在 tools.seen 中的 R0099，仅引用已验证正文 R0001/R0002/R0004/R0006 完成自修复提交。",
+          "tool_calls": [
+            {
+              "call_id": "t4_c1",
+              "name": "submit_report",
+              "arguments": {
+                "status": "ok",
+                "summary": "芯脉光电（SynSemi）800G 硅光引擎催化链路清晰：6月8日供应链传闻首次提及良率爬坡（R0001），6月9日行业深度纪要拆解头部客户导入节点（R0004），6月10日官方公告正式确认一期良率突破并触发市场定价（R0002），后续可跟踪6月18日行业光电峰会日程（R0006）。",
+                "earliest_source_ref": "R0001",
+                "timeline": [
+                  {
+                    "stage": "传闻起点",
+                    "ref_id": "R0001",
+                    "note": "早盘产业链传闻称 800G 硅光引擎完成客户送样。",
+                    "timestamp": "2026-06-01T00:00:00Z"
+                  },
+                  {
+                    "stage": "深度扩散",
+                    "ref_id": "R0004",
+                    "note": "供应链纪要补充头部云厂商二季度拉货指引与封测良率区间。",
+                    "timestamp": "2026-06-09T14:20:00Z"
+                  },
+                  {
+                    "stage": "官方确认",
+                    "ref_id": "R0002",
+                    "note": "公司正式公告硅光引擎产线通过可靠性测试并启动小批量交付。",
+                    "timestamp": "2026-06-10T11:30:00Z"
+                  },
+                  {
+                    "stage": "后续日程",
+                    "ref_id": "R0006",
+                    "note": "光博会闭门技术论坛将发布下一代 1.6T 路线图。",
+                    "timestamp": "2026-06-10T12:00:00Z"
+                  }
+                ],
+                "citations": [
+                  {
+                    "ref_id": "R0001",
+                    "role": "earliest_rumor",
+                    "quote": "800G 硅光引擎已完成头部客户第一轮送样"
+                  },
+                  {
+                    "ref_id": "R0004",
+                    "role": "supply_chain_note",
+                    "quote": "一期封测良率稳定在 82% 以上"
+                  },
+                  {
+                    "ref_id": "R0002",
+                    "role": "official_confirmation",
+                    "quote": "通过核心客户端可靠性认证并启动小批量交付"
+                  },
+                  {
+                    "ref_id": "R0006",
+                    "role": "upcoming_catalyst"
+                  }
+                ]
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t4_c1",
+              "name": "submit_report",
+              "status": "ok",
+              "payload": {
+                "hydrated": {
+                  "status": "ok",
+                  "summary": "芯脉光电（SynSemi）800G 硅光引擎催化链路清晰：6月8日供应链传闻首次提及良率爬坡（R0001），6月9日行业深度纪要拆解头部客户导入节点（R0004），6月10日官方公告正式确认一期良率突破并触发市场定价（R0002），后续可跟踪6月18日行业光电峰会日程（R0006）。",
+                  "earliest_source_ref": "R0001",
+                  "timeline": [
+                    {
+                      "stage": "传闻起点",
+                      "ref_id": "R0001",
+                      "note": "早盘产业链传闻称 800G 硅光引擎完成客户送样。",
+                      "timestamp": "2026-06-08T09:10:00Z",
+                      "source": "ChannelBrief",
+                      "doc_id": "DOC_SYN_001"
+                    },
+                    {
+                      "stage": "深度扩散",
+                      "ref_id": "R0004",
+                      "note": "供应链纪要补充头部云厂商二季度拉货指引与封测良率区间。",
+                      "timestamp": "2026-06-09T14:20:00Z",
+                      "source": "SupplyChainDeepNote",
+                      "doc_id": "DOC_SYN_005"
+                    },
+                    {
+                      "stage": "官方确认",
+                      "ref_id": "R0002",
+                      "note": "公司正式公告硅光引擎产线通过可靠性测试并启动小批量交付。",
+                      "timestamp": "2026-06-10T11:30:00Z",
+                      "source": "OfficialFiling",
+                      "doc_id": "DOC_SYN_002"
+                    },
+                    {
+                      "stage": "后续日程",
+                      "ref_id": "R0006",
+                      "note": "光博会闭门技术论坛将发布下一代 1.6T 路线图。",
+                      "timestamp": "2026-06-05T08:00:00Z",
+                      "source": "EventCalendar",
+                      "doc_id": "DOC_SYN_006"
+                    }
+                  ],
+                  "citations": [
+                    {
+                      "ref_id": "R0001",
+                      "role": "earliest_rumor",
+                      "quote": "800G 硅光引擎已完成头部客户第一轮送样",
+                      "doc_id": "DOC_SYN_001",
+                      "title": "供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展",
+                      "created_at": "2026-06-08T09:10:00Z",
+                      "source": "ChannelBrief"
+                    },
+                    {
+                      "ref_id": "R0004",
+                      "role": "supply_chain_note",
+                      "quote": "一期封测良率稳定在 82% 以上",
+                      "doc_id": "DOC_SYN_005",
+                      "title": "深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解",
+                      "created_at": "2026-06-09T14:20:00Z",
+                      "source": "SupplyChainDeepNote"
+                    },
+                    {
+                      "ref_id": "R0002",
+                      "role": "official_confirmation",
+                      "quote": "通过核心客户端可靠性认证并启动小批量交付",
+                      "doc_id": "DOC_SYN_002",
+                      "title": "芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证",
+                      "created_at": "2026-06-10T11:30:00Z",
+                      "source": "OfficialFiling"
+                    },
+                    {
+                      "ref_id": "R0006",
+                      "role": "upcoming_catalyst",
+                      "doc_id": "DOC_SYN_006",
+                      "title": "行业日程：2026 华东光电互联闭门技术峰会",
+                      "created_at": "2026-06-05T08:00:00Z",
+                      "source": "EventCalendar"
+                    }
+                  ],
+                  "earliest_confirmed_at": "2026-06-08T09:10:00Z",
+                  "earliest_source": "ChannelBrief"
+                },
+                "audit": {
+                  "total_refs_checked": 9,
+                  "valid_refs_count": 9,
+                  "invalid_refs": [],
+                  "hard_facts_overwritten": 2,
+                  "quote_mismatches": [],
+                  "all_citations_in_seen": true
+                },
+                "errors": []
+              },
+              "full_text": "[submit_report] VERIFIED status=ok refs=9 overwrites=2",
+              "folded_summary": "- submit_report -> VERIFIED (ok)",
+              "intercept_reason": null,
+              "tokens_full": 14,
+              "tokens_folded": 8
+            }
+          ],
+          "guardrail_events": [
+            {
+              "turn_index": 4,
+              "code": "SELF_REPAIRED_ON_RETRY",
+              "severity": "info",
+              "detail": "Submission passed schema and closed-set citation checks after single-retry repair."
+            },
+            {
+              "turn_index": 4,
+              "code": "HARD_FACT_OVERWRITTEN",
+              "severity": "info",
+              "detail": "Overwrote 2 canonical timestamp/source field(s) from corpus canon."
+            }
+          ],
+          "latency_ms": 0.79
+        }
+      ],
+      "outcome": {
+        "status": "ok",
+        "final_payload": {
+          "status": "ok",
+          "summary": "芯脉光电（SynSemi）800G 硅光引擎催化链路清晰：6月8日供应链传闻首次提及良率爬坡（R0001），6月9日行业深度纪要拆解头部客户导入节点（R0004），6月10日官方公告正式确认一期良率突破并触发市场定价（R0002），后续可跟踪6月18日行业光电峰会日程（R0006）。",
+          "earliest_source_ref": "R0001",
+          "timeline": [
+            {
+              "stage": "传闻起点",
+              "ref_id": "R0001",
+              "note": "早盘产业链传闻称 800G 硅光引擎完成客户送样。",
+              "timestamp": "2026-06-08T09:10:00Z",
+              "source": "ChannelBrief",
+              "doc_id": "DOC_SYN_001"
+            },
+            {
+              "stage": "深度扩散",
+              "ref_id": "R0004",
+              "note": "供应链纪要补充头部云厂商二季度拉货指引与封测良率区间。",
+              "timestamp": "2026-06-09T14:20:00Z",
+              "source": "SupplyChainDeepNote",
+              "doc_id": "DOC_SYN_005"
+            },
+            {
+              "stage": "官方确认",
+              "ref_id": "R0002",
+              "note": "公司正式公告硅光引擎产线通过可靠性测试并启动小批量交付。",
+              "timestamp": "2026-06-10T11:30:00Z",
+              "source": "OfficialFiling",
+              "doc_id": "DOC_SYN_002"
+            },
+            {
+              "stage": "后续日程",
+              "ref_id": "R0006",
+              "note": "光博会闭门技术论坛将发布下一代 1.6T 路线图。",
+              "timestamp": "2026-06-05T08:00:00Z",
+              "source": "EventCalendar",
+              "doc_id": "DOC_SYN_006"
+            }
+          ],
+          "citations": [
+            {
+              "ref_id": "R0001",
+              "role": "earliest_rumor",
+              "quote": "800G 硅光引擎已完成头部客户第一轮送样",
+              "doc_id": "DOC_SYN_001",
+              "title": "供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展",
+              "created_at": "2026-06-08T09:10:00Z",
+              "source": "ChannelBrief"
+            },
+            {
+              "ref_id": "R0004",
+              "role": "supply_chain_note",
+              "quote": "一期封测良率稳定在 82% 以上",
+              "doc_id": "DOC_SYN_005",
+              "title": "深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解",
+              "created_at": "2026-06-09T14:20:00Z",
+              "source": "SupplyChainDeepNote"
+            },
+            {
+              "ref_id": "R0002",
+              "role": "official_confirmation",
+              "quote": "通过核心客户端可靠性认证并启动小批量交付",
+              "doc_id": "DOC_SYN_002",
+              "title": "芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证",
+              "created_at": "2026-06-10T11:30:00Z",
+              "source": "OfficialFiling"
+            },
+            {
+              "ref_id": "R0006",
+              "role": "upcoming_catalyst",
+              "doc_id": "DOC_SYN_006",
+              "title": "行业日程：2026 华东光电互联闭门技术峰会",
+              "created_at": "2026-06-05T08:00:00Z",
+              "source": "EventCalendar"
+            }
+          ],
+          "earliest_confirmed_at": "2026-06-08T09:10:00Z",
+          "earliest_source": "ChannelBrief"
+        },
+        "citation_audit": {
+          "total_refs_checked": 9,
+          "valid_refs_count": 9,
+          "invalid_refs": [],
+          "hard_facts_overwritten": 2,
+          "quote_mismatches": [],
+          "all_citations_in_seen": true
+        },
+        "repair_attempts": 1,
+        "error_detail": null
+      },
+      "token_stats": {
+        "total_unfolded_tokens": 4361,
+        "total_folded_tokens": 3912,
+        "total_saved_tokens": 449,
+        "folding_savings_pct": 10.3,
+        "total_turns": 5,
+        "total_guardrail_intercepts": 2
+      },
+      "citations_map": {
+        "R0001": {
+          "ref_id": "R0001",
+          "doc_id": "DOC_SYN_001",
+          "title": "供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展",
+          "created_at": "2026-06-08T09:10:00Z",
+          "source": "ChannelBrief",
+          "already_full": true,
+          "char_len": 60,
+          "snippet": "华东封测渠道消息称，芯脉光电（SynSemi）800G 硅光引擎已完成头部客户第一轮送样，关键耦合模块正在进行温循测试。"
+        },
+        "R0002": {
+          "ref_id": "R0002",
+          "doc_id": "DOC_SYN_002",
+          "title": "芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证",
+          "created_at": "2026-06-10T11:30:00Z",
+          "source": "OfficialFiling",
+          "already_full": true,
+          "char_len": 68,
+          "snippet": "芯脉光电发布官方公告称，公司新建 800G 硅光引擎产线已正式通过核心客户端可靠性认证并启动小批量交付，预计三季度爬坡至月产 8 万只。"
+        },
+        "R0003": {
+          "ref_id": "R0003",
+          "doc_id": "DOC_SYN_003",
+          "title": "芯脉光电月度产能简报（近30日常规公告）",
+          "created_at": "2026-05-25T16:00:00Z",
+          "source": "OfficialFiling",
+          "already_full": true,
+          "char_len": 35,
+          "snippet": "5月激光器芯片外延片采购保持平稳，苏州封装车间二期净化装修已完成验收。"
+        },
+        "R0004": {
+          "ref_id": "R0004",
+          "doc_id": "DOC_SYN_005",
+          "title": "深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解",
+          "created_at": "2026-06-09T14:20:00Z",
+          "source": "SupplyChainDeepNote",
+          "already_full": true,
+          "char_len": 277,
+          "snippet": "【核心要点】与传统 EML 方案相比，芯脉光电（SynSemi）本轮 800G 硅光引擎采用晶圆级自动对准耦合工艺，根据多方供应链交叉调研，一期封测良率稳定在 82% 以上，较去年四季度提升约 14 个百分点，单位 BOM 成本预计下降 11%-15%。\n【客户验证进度】海外北美云厂商 A 客户于 5 月下旬完成 72 小时高温高湿老化复测，二季度末将切入小..."
+        },
+        "R0005": {
+          "ref_id": "R0005",
+          "doc_id": "DOC_SYN_004",
+          "title": "快讯：光模块产业链今日午盘报价小幅上调",
+          "created_at": "2026-06-10T10:15:00Z",
+          "source": "MarketFlash",
+          "already_full": true,
+          "char_len": 44,
+          "snippet": "今日午盘 800G LPO 及硅光模块现货交期略微拉长，芯脉光电受认证消息催化受到关注。"
+        },
+        "R0006": {
+          "ref_id": "R0006",
+          "doc_id": "DOC_SYN_006",
+          "title": "行业日程：2026 华东光电互联闭门技术峰会",
+          "created_at": "2026-06-05T08:00:00Z",
+          "source": "EventCalendar",
+          "already_full": true,
+          "char_len": 51,
+          "snippet": "会议时间 2026-06-18，芯脉光电架构负责人将受邀分享 1.6T CPO 共封装光学技术路线图。"
+        }
+      },
+      "created_at": "2026-12-18T01:08:06.336834+00:00"
+    },
+    {
+      "trace_id": "tr_192b5fc442",
+      "batch_hash": "ef03406c457a630e",
+      "cutoff": "2026-06-10T12:00:00Z",
+      "query": "核查赫利俄斯机器人新型灵巧手供应商传闻是否有官方实锤",
+      "entity": "HeliosRobotics",
+      "contract_version": "contract-v1.0",
+      "context_version": "ctx-4layer-v1.0",
+      "model_name": "scripted/stagnation_no_signal",
+      "replay_hit": false,
+      "pit_blocked_count": 3,
+      "turns": [
+        {
+          "turn_index": 0,
+          "context_tokens_before": 254,
+          "context_tokens_after_folding": 254,
+          "tokens_saved_folding": 0,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 79,
+            "working_turns": 0,
+            "scratchpad_tail": 53,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "Turn 0 引擎自动预加载种子事件与近 30 天官方公告，并执行 PIT 时点截断与热点层预算检查。",
+          "tool_calls": [
+            {
+              "call_id": "t0_preload",
+              "name": "turn0_preload",
+              "arguments": {
+                "entity": "HeliosRobotics",
+                "cutoff": "2026-06-10T12:00:00Z",
+                "lookback_days": 30
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t0_preload",
+              "name": "turn0_preload",
+              "status": "ok",
+              "payload": {
+                "preloaded_refs": [
+                  "R0001"
+                ],
+                "pit_blocked": 3
+              },
+              "full_text": "[Turn 0 Preload] loaded=1 ['R0001'], pit_blocked=3",
+              "folded_summary": "- Turn 0 preload -> ['R0001'] (pit_blocked=3)",
+              "intercept_reason": null,
+              "tokens_full": 13,
+              "tokens_folded": 8
+            }
+          ],
+          "guardrail_events": [
+            {
+              "turn_index": 0,
+              "code": "PIT_FILTER_ACTIVE",
+              "severity": "info",
+              "detail": "Blocked 3 future doc(s) with created_at > 2026-06-10T12:00:00Z."
+            }
+          ],
+          "latency_ms": 0.31
+        },
+        {
+          "turn_index": 1,
+          "context_tokens_before": 300,
+          "context_tokens_after_folding": 300,
+          "tokens_saved_folding": 0,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 79,
+            "working_turns": 46,
+            "scratchpad_tail": 53,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "检索赫利俄斯机器人相关材料。",
+          "tool_calls": [
+            {
+              "call_id": "t1_c1",
+              "name": "search_materials",
+              "arguments": {
+                "query": "赫利俄斯 灵巧手 订单",
+                "top_k": 5
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t1_c1",
+              "name": "search_materials",
+              "status": "ok",
+              "payload": {
+                "query": "赫利俄斯 灵巧手 订单",
+                "items": [
+                  {
+                    "ref_id": "R0001",
+                    "title": "未证实传闻：赫利俄斯机器人或接洽新型灵巧手触觉传感器供应商",
+                    "source": "UnverifiedRumor",
+                    "created_at": "2026-06-10T09:05:00Z",
+                    "char_len": 54,
+                    "already_full": true,
+                    "content": "市场流传一段未具名聊天记录，称赫利俄斯机器人正在评估新一代阵列式触觉传感器方案，但尚无正式合同或试产时间表。"
+                  }
+                ]
+              },
+              "full_text": "[search_materials q='赫利俄斯 灵巧手 订单'] hits=1\n  - [R0001] (已全) 未证实传闻：赫利俄斯机器人或接洽新型灵巧手触觉传感器供应商 [UnverifiedRumor | 2026-06-10T09:05:00Z]: 市场流传一段未具名聊天记录，称赫利俄斯机器人正在评估新一代阵列式触觉传感器方案，但尚无正式合同或试产时间表。",
+              "folded_summary": "- search_materials('赫利俄斯 灵巧手 订单') -> 1 hits [R0001]",
+              "intercept_reason": null,
+              "tokens_full": 88,
+              "tokens_folded": 17
+            }
+          ],
+          "guardrail_events": [],
+          "latency_ms": 0.44
+        },
+        {
+          "turn_index": 2,
+          "context_tokens_before": 402,
+          "context_tokens_after_folding": 402,
+          "tokens_saved_folding": 0,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 79,
+            "working_turns": 148,
+            "scratchpad_tail": 53,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "再次确认是否漏掉了检索结果。",
+          "tool_calls": [
+            {
+              "call_id": "t2_c1",
+              "name": "search_materials",
+              "arguments": {
+                "query": "赫利俄斯 灵巧手 订单",
+                "top_k": 5
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t2_c1",
+              "name": "search_materials",
+              "status": "blocked",
+              "payload": {
+                "error": "DUPLICATE_TOOL_CALL: 'search_materials' with identical args already ran."
+              },
+              "full_text": "[search_materials] BLOCKED: DUPLICATE_TOOL_CALL: 'search_materials' with identical args already ran.",
+              "folded_summary": "- search_materials: blocked duplicate call",
+              "intercept_reason": "DUPLICATE_TOOL_CALL: 'search_materials' with identical args already ran.",
+              "tokens_full": 25,
+              "tokens_folded": 11
+            }
+          ],
+          "guardrail_events": [
+            {
+              "turn_index": 2,
+              "code": "TOOL_GUARDRAIL_INTERCEPT",
+              "severity": "block",
+              "detail": "DUPLICATE_TOOL_CALL: 'search_materials' with identical args already ran."
+            },
+            {
+              "turn_index": 2,
+              "code": "STAGNATION_WARNING",
+              "severity": "warn",
+              "detail": "No new materials exposed across 2 consecutive turns."
+            }
+          ],
+          "latency_ms": 0.29
+        },
+        {
+          "turn_index": 3,
+          "context_tokens_before": 441,
+          "context_tokens_after_folding": 436,
+          "tokens_saved_folding": 5,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 79,
+            "working_turns": 182,
+            "scratchpad_tail": 53,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "未发现足够有效催化证据，尝试再拉公告。",
+          "tool_calls": [
+            {
+              "call_id": "t3_c1",
+              "name": "get_entity_filings",
+              "arguments": {
+                "entity": "HeliosRobotics",
+                "lookback_days": 30
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t3_c1",
+              "name": "get_entity_filings",
+              "status": "ok",
+              "payload": {
+                "items": []
+              },
+              "full_text": "[get_entity_filings HeliosRobotics 30d] count=0",
+              "folded_summary": "- get_entity_filings(HeliosRobotics, 30d) -> 0 [none]",
+              "intercept_reason": null,
+              "tokens_full": 12,
+              "tokens_folded": 14
+            }
+          ],
+          "guardrail_events": [
+            {
+              "turn_index": 3,
+              "code": "STAGNATION_WARNING",
+              "severity": "warn",
+              "detail": "No new materials exposed across 3 consecutive turns."
+            }
+          ],
+          "latency_ms": 0.34
+        },
+        {
+          "turn_index": 4,
+          "context_tokens_before": 471,
+          "context_tokens_after_folding": 395,
+          "tokens_saved_folding": 76,
+          "layer_breakdown": {
+            "system_contract": 122,
+            "hot_evidence": 79,
+            "working_turns": 141,
+            "scratchpad_tail": 53,
+            "total_budget": 6000
+          },
+          "overflow_gaps": [],
+          "assistant_thought": "当前截断时点前只有单一未证实传闻且无官方确认，按 insufficient_data 收口。",
+          "tool_calls": [
+            {
+              "call_id": "t4_c1",
+              "name": "submit_report",
+              "arguments": {
+                "status": "insufficient_data",
+                "summary": "截至设定时点，仅检索到一条待核实的行业传闻（R0001），尚无官方公告或产业链交叉验证支撑，判定为证据不足。",
+                "earliest_source_ref": "R0001",
+                "timeline": [],
+                "citations": [
+                  {
+                    "ref_id": "R0001"
+                  }
+                ]
+              }
+            }
+          ],
+          "tool_results": [
+            {
+              "call_id": "t4_c1",
+              "name": "submit_report",
+              "status": "ok",
+              "payload": {
+                "hydrated": {
+                  "status": "insufficient_data",
+                  "summary": "截至设定时点，仅检索到一条待核实的行业传闻（R0001），尚无官方公告或产业链交叉验证支撑，判定为证据不足。",
+                  "earliest_source_ref": "R0001",
+                  "timeline": [],
+                  "citations": [
+                    {
+                      "ref_id": "R0001",
+                      "doc_id": "DOC_HEL_001",
+                      "title": "未证实传闻：赫利俄斯机器人或接洽新型灵巧手触觉传感器供应商",
+                      "created_at": "2026-06-10T09:05:00Z",
+                      "source": "UnverifiedRumor"
+                    }
+                  ],
+                  "earliest_confirmed_at": "2026-06-10T09:05:00Z",
+                  "earliest_source": "UnverifiedRumor"
+                },
+                "audit": {
+                  "total_refs_checked": 2,
+                  "valid_refs_count": 2,
+                  "invalid_refs": [],
+                  "hard_facts_overwritten": 0,
+                  "quote_mismatches": [],
+                  "all_citations_in_seen": true
+                },
+                "errors": []
+              },
+              "full_text": "[submit_report] VERIFIED status=insufficient_data refs=2 overwrites=0",
+              "folded_summary": "- submit_report -> VERIFIED (insufficient_data)",
+              "intercept_reason": null,
+              "tokens_full": 18,
+              "tokens_folded": 12
+            }
+          ],
+          "guardrail_events": [],
+          "latency_ms": 0.37
+        }
+      ],
+      "outcome": {
+        "status": "insufficient_data",
+        "final_payload": {
+          "status": "insufficient_data",
+          "summary": "截至设定时点，仅检索到一条待核实的行业传闻（R0001），尚无官方公告或产业链交叉验证支撑，判定为证据不足。",
+          "earliest_source_ref": "R0001",
+          "timeline": [],
+          "citations": [
+            {
+              "ref_id": "R0001",
+              "doc_id": "DOC_HEL_001",
+              "title": "未证实传闻：赫利俄斯机器人或接洽新型灵巧手触觉传感器供应商",
+              "created_at": "2026-06-10T09:05:00Z",
+              "source": "UnverifiedRumor"
+            }
+          ],
+          "earliest_confirmed_at": "2026-06-10T09:05:00Z",
+          "earliest_source": "UnverifiedRumor"
+        },
+        "citation_audit": {
+          "total_refs_checked": 2,
+          "valid_refs_count": 2,
+          "invalid_refs": [],
+          "hard_facts_overwritten": 0,
+          "quote_mismatches": [],
+          "all_citations_in_seen": true
+        },
+        "repair_attempts": 0,
+        "error_detail": null
+      },
+      "token_stats": {
+        "total_unfolded_tokens": 1868,
+        "total_folded_tokens": 1787,
+        "total_saved_tokens": 81,
+        "folding_savings_pct": 4.34,
+        "total_turns": 5,
+        "total_guardrail_intercepts": 1
+      },
+      "citations_map": {
+        "R0001": {
+          "ref_id": "R0001",
+          "doc_id": "DOC_HEL_001",
+          "title": "未证实传闻：赫利俄斯机器人或接洽新型灵巧手触觉传感器供应商",
+          "created_at": "2026-06-10T09:05:00Z",
+          "source": "UnverifiedRumor",
+          "already_full": true,
+          "char_len": 54,
+          "snippet": "市场流传一段未具名聊天记录，称赫利俄斯机器人正在评估新一代阵列式触觉传感器方案，但尚无正式合同或试产时间表。"
+        }
+      },
+      "created_at": "2026-12-18T01:08:06.347110+00:00"
+    }
+  ],
+  "replay_check": {
+    "batch_hash": "17473bf0077033b0",
+    "replay_hit": true
+  },
+  "eval": {
+    "cutoff": "2026-06-10T12:00:00Z",
+    "baseline": {
+      "runs": 3,
+      "trace_contract_pass_pct": 0.0,
+      "citation_ref_precision_pct": 66.7,
+      "pit_future_leak_pct": 100.0,
+      "redundant_already_full_reads": 10,
+      "blocked_redundant_reads": 0,
+      "total_unfolded_tokens": 8620,
+      "total_folded_tokens": 8620,
+      "folding_token_savings_pct": 0.0,
+      "replay_determinism_pct": 0.0
+    },
+    "harness": {
+      "runs": 3,
+      "trace_contract_pass_pct": 100.0,
+      "citation_ref_precision_pct": 100.0,
+      "pit_future_leak_pct": 0.0,
+      "redundant_already_full_reads": 0,
+      "blocked_redundant_reads": 1,
+      "total_unfolded_tokens": 9064,
+      "total_folded_tokens": 8529,
+      "folding_token_savings_pct": 5.9,
+      "replay_determinism_pct": 100.0
+    }
+  },
+  "sft_sample": [
+    {
+      "trace_id": "tr_cb7f2f56d6",
+      "batch_hash": "17473bf0077033b0",
+      "entity": "SynSemi",
+      "cutoff": "2026-06-10T12:00:00Z",
+      "messages": [
+        {
+          "role": "system",
+          "content": "你是一个严格按历史时点（Point-in-Time）运行的事件复盘与证据溯源 Agent。\n规则约束：\n1. 只能使用工具返回的闭集引用标签（如 R0001），严禁外推或编造未见编号。\n2. 严禁引用或推测 cutoff 截断时点之后的信息。\n3. 检索结果已标记为「已全」的短文档，禁止再次调用 read_documents。\n4. 最终必须调用 submit_report 提交结构化结论；若证据不足或无有效信号，必须诚实标注 insufficient_data 或 no_signal。"
+        },
+        {
+          "role": "user",
+          "content": "Entity: SynSemi | Cutoff: 2026-06-10T12:00:00Z\nQuery: 复盘芯脉光电 800G 硅光引擎行情触发前后的传播路径、最早出处与官方确认节点"
+        },
+        {
+          "role": "assistant",
+          "content": "已预加载种子与近30天公告，先检索供应链传播材料并拉取近期事件日历，确认最早信源路径。",
+          "tool_calls": [
+            {
+              "id": "t1_c1",
+              "type": "function",
+              "function": {
+                "name": "search_materials",
+                "arguments": "{\"query\": \"芯脉光电 800G 光引擎 量产 良率\", \"top_k\": 5}"
+              }
+            },
+            {
+              "id": "t1_c2",
+              "type": "function",
+              "function": {
+                "name": "get_event_calendar",
+                "arguments": "{\"entity\": \"SynSemi\", \"window_days\": 14}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "t1_c1",
+          "name": "search_materials",
+          "content": "[search_materials q='芯脉光电 800G 光引擎 量产 良率'] hits=5\n  - [R0004] (摘要/共277字,需read) 深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解 [SupplyChainDeepNote | 2026-06-09T14:20:00Z]: 【核心要点】与传统 EML 方案相比，芯脉光电（SynSemi）本轮 800G 硅光引擎采用晶圆级自动对准耦合工艺，根据多方供应链交叉调研，一期封测良率稳定在 82% 以上，较去年四季度提升约 14 个百分点，单位 BOM 成本预计下降 11%-15%。\n【客户验证进度】海外北美云厂商 A 客户于 5 月下旬完成 72 小时高温高湿老化复测，二季度末将切入小...\n  - [R0001] (已全) 供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展 [ChannelBrief | 2026-06-08T09:10:00Z]: 华东封测渠道消息称，芯脉光电（SynSemi）800G 硅光引擎已完成头部客户第一轮送样，关键耦合模块正在进行温循测试。\n  - [R0002] (已全) 芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证 [OfficialFiling | 2026-06-10T11:30:00Z]: 芯脉光电发布官方公告称，公司新建 800G 硅光引擎产线已正式通过核心客户端可靠性认证并启动小批量交付，预计三季度爬坡至月产 8 万只。\n  - [R0005] (已全) 快讯：光模块产业链今日午盘报价小幅上调 [MarketFlash | 2026-06-10T10:15:00Z]: 今日午盘 800G LPO 及硅光模块现货交期略微拉长，芯脉光电受认证消息催化受到关注。\n  - [R0003] (已全) 芯脉光电月度产能简报（近30日常规公告） [OfficialFiling | 2026-05-25T16:00:00Z]: 5月激光器芯片外延片采购保持平稳，苏州封装车间二期净化装修已完成验收。"
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "t1_c2",
+          "name": "get_event_calendar",
+          "content": "[get_event_calendar SynSemi 14d] count=1\n  - [R0006] (已全) 行业日程：2026 华东光电互联闭门技术峰会 [2026-06-05T08:00:00Z]: 会议时间 2026-06-18，芯脉光电架构负责人将受邀分享 1.6T CPO 共封装光学技术路线图。"
+        },
+        {
+          "role": "assistant",
+          "content": "补充读取深层纪要正文（同时尝试读取短快讯以演示冗余拦截护栏）。",
+          "tool_calls": [
+            {
+              "id": "t2_c1",
+              "type": "function",
+              "function": {
+                "name": "read_documents",
+                "arguments": "{\"ref_ids\": [\"R0005\", \"R0004\"]}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "t2_c1",
+          "name": "read_documents",
+          "content": "[read_documents] loaded=1, blocked=1\n  ! BLOCKED R0005: ALREADY_FULL_READ_BLOCKED (body already in context)\n  * [R0004] 深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解 [SupplyChainDeepNote | 2026-06-09T14:20:00Z]:\n    【核心要点】与传统 EML 方案相比，芯脉光电（SynSemi）本轮 800G 硅光引擎采用晶圆级自动对准耦合工艺，根据多方供应链交叉调研，一期封测良率稳定在 82% 以上，较去年四季度提升约 14 个百分点，单位 BOM 成本预计下降 11%-15%。\n【客户验证进度】海外北美云厂商 A 客户于 5 月下旬完成 72 小时高温高湿老化复测，二季度末将切入小批量拉货；国内算力集群集成商 B 客户正在验证 2x400G FR4 兼容版本。\n【潜在风险】CW 连续波大功率激光器芯片仍部分依赖外部代工，若三季度需求继续上修，需观察上游磷化铟衬底交期约束。"
+        },
+        {
+          "role": "assistant",
+          "content": "收到闭集引用拦截反馈，移除不在 tools.seen 中的 R0099，仅引用已验证正文 R0001/R0002/R0004/R0006 完成自修复提交。",
+          "tool_calls": [
+            {
+              "id": "t4_c1",
+              "type": "function",
+              "function": {
+                "name": "submit_report",
+                "arguments": "{\"status\": \"ok\", \"summary\": \"芯脉光电（SynSemi）800G 硅光引擎催化链路清晰：6月8日供应链传闻首次提及良率爬坡（R0001），6月9日行业深度纪要拆解头部客户导入节点（R0004），6月10日官方公告正式确认一期良率突破并触发市场定价（R0002），后续可跟踪6月18日行业光电峰会日程（R0006）。\", \"earliest_source_ref\": \"R0001\", \"timeline\": [{\"stage\": \"传闻起点\", \"ref_id\": \"R0001\", \"note\": \"早盘产业链传闻称 800G 硅光引擎完成客户送样。\", \"timestamp\": \"2026-06-01T00:00:00Z\"}, {\"stage\": \"深度扩散\", \"ref_id\": \"R0004\", \"note\": \"供应链纪要补充头部云厂商二季度拉货指引与封测良率区间。\", \"timestamp\": \"2026-06-09T14:20:00Z\"}, {\"stage\": \"官方确认\", \"ref_id\": \"R0002\", \"note\": \"公司正式公告硅光引擎产线通过可靠性测试并启动小批量交付。\", \"timestamp\": \"2026-06-10T11:30:00Z\"}, {\"stage\": \"后续日程\", \"ref_id\": \"R0006\", \"note\": \"光博会闭门技术论坛将发布下一代 1.6T 路线图。\", \"timestamp\": \"2026-06-10T12:00:00Z\"}], \"citations\": [{\"ref_id\": \"R0001\", \"role\": \"earliest_rumor\", \"quote\": \"800G 硅光引擎已完成头部客户第一轮送样\"}, {\"ref_id\": \"R0004\", \"role\": \"supply_chain_note\", \"quote\": \"一期封测良率稳定在 82% 以上\"}, {\"ref_id\": \"R0002\", \"role\": \"official_confirmation\", \"quote\": \"通过核心客户端可靠性认证并启动小批量交付\"}, {\"ref_id\": \"R0006\", \"role\": \"upcoming_catalyst\"}]}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "t4_c1",
+          "name": "submit_report",
+          "content": "[submit_report] VERIFIED status=ok refs=9 overwrites=2"
+        },
+        {
+          "role": "assistant",
+          "content": "{\"status\": \"ok\", \"summary\": \"芯脉光电（SynSemi）800G 硅光引擎催化链路清晰：6月8日供应链传闻首次提及良率爬坡（R0001），6月9日行业深度纪要拆解头部客户导入节点（R0004），6月10日官方公告正式确认一期良率突破并触发市场定价（R0002），后续可跟踪6月18日行业光电峰会日程（R0006）。\", \"earliest_source_ref\": \"R0001\", \"timeline\": [{\"stage\": \"传闻起点\", \"ref_id\": \"R0001\", \"note\": \"早盘产业链传闻称 800G 硅光引擎完成客户送样。\", \"timestamp\": \"2026-06-08T09:10:00Z\", \"source\": \"ChannelBrief\", \"doc_id\": \"DOC_SYN_001\"}, {\"stage\": \"深度扩散\", \"ref_id\": \"R0004\", \"note\": \"供应链纪要补充头部云厂商二季度拉货指引与封测良率区间。\", \"timestamp\": \"2026-06-09T14:20:00Z\", \"source\": \"SupplyChainDeepNote\", \"doc_id\": \"DOC_SYN_005\"}, {\"stage\": \"官方确认\", \"ref_id\": \"R0002\", \"note\": \"公司正式公告硅光引擎产线通过可靠性测试并启动小批量交付。\", \"timestamp\": \"2026-06-10T11:30:00Z\", \"source\": \"OfficialFiling\", \"doc_id\": \"DOC_SYN_002\"}, {\"stage\": \"后续日程\", \"ref_id\": \"R0006\", \"note\": \"光博会闭门技术论坛将发布下一代 1.6T 路线图。\", \"timestamp\": \"2026-06-05T08:00:00Z\", \"source\": \"EventCalendar\", \"doc_id\": \"DOC_SYN_006\"}], \"citations\": [{\"ref_id\": \"R0001\", \"role\": \"earliest_rumor\", \"quote\": \"800G 硅光引擎已完成头部客户第一轮送样\", \"doc_id\": \"DOC_SYN_001\", \"title\": \"供应链早盘渠道笔记：芯脉光电 800G 硅光引擎送样进展\", \"created_at\": \"2026-06-08T09:10:00Z\", \"source\": \"ChannelBrief\"}, {\"ref_id\": \"R0004\", \"role\": \"supply_chain_note\", \"quote\": \"一期封测良率稳定在 82% 以上\", \"doc_id\": \"DOC_SYN_005\", \"title\": \"深度供应链纪要：芯脉光电 800G 硅光耦合良率与云厂商二季度拉货指引拆解\", \"created_at\": \"2026-06-09T14:20:00Z\", \"source\": \"SupplyChainDeepNote\"}, {\"ref_id\": \"R0002\", \"role\": \"official_confirmation\", \"quote\": \"通过核心客户端可靠性认证并启动小批量交付\", \"doc_id\": \"DOC_SYN_002\", \"title\": \"芯脉光电临时公告：800G 高速光引擎产线通过客户可靠性认证\", \"created_at\": \"2026-06-10T11:30:00Z\", \"source\": \"OfficialFiling\"}, {\"ref_id\": \"R0006\", \"role\": \"upcoming_catalyst\", \"doc_id\": \"DOC_SYN_006\", \"title\": \"行业日程：2026 华东光电互联闭门技术峰会\", \"created_at\": \"2026-06-05T08:00:00Z\", \"source\": \"EventCalendar\"}], \"earliest_confirmed_at\": \"2026-06-08T09:10:00Z\", \"earliest_source\": \"ChannelBrief\"}"
+        }
+      ],
+      "meta": {
+        "repair_attempts": 1,
+        "valid_refs": 9
+      }
+    }
+  ],
+  "dpo_sample": [
+    {
+      "pair_type": "citation_self_repair",
+      "trace_id": "tr_cb7f2f56d6",
+      "prompt": "Entity: SynSemi | Cutoff: 2026-06-10T12:00:00Z\nQuery: 复盘芯脉光电 800G 硅光引擎行情触发前后的传播路径、最早出处与官方确认节点\nTask: Submit structured report strictly citing tools.seen.",
+      "chosen": "{\"status\": \"ok\", \"summary\": \"芯脉光电（SynSemi）800G 硅光引擎催化链路清晰：6月8日供应链传闻首次提及良率爬坡（R0001），6月9日行业深度纪要拆解头部客户导入节点（R0004），6月10日官方公告正式确认一期良率突破并触发市场定价（R0002），后续可跟踪6月18日行业光电峰会日程（R0006）。\", \"earliest_source_ref\": \"R0001\", \"timeline\": [{\"stage\": \"传闻起点\", \"ref_id\": \"R0001\", \"note\": \"早盘产业链传闻称 800G 硅光引擎完成客户送样。\", \"timestamp\": \"2026-06-01T00:00:00Z\"}, {\"stage\": \"深度扩散\", \"ref_id\": \"R0004\", \"note\": \"供应链纪要补充头部云厂商二季度拉货指引与封测良率区间。\", \"timestamp\": \"2026-06-09T14:20:00Z\"}, {\"stage\": \"官方确认\", \"ref_id\": \"R0002\", \"note\": \"公司正式公告硅光引擎产线通过可靠性测试并启动小批量交付。\", \"timestamp\": \"2026-06-10T11:30:00Z\"}, {\"stage\": \"后续日程\", \"ref_id\": \"R0006\", \"note\": \"光博会闭门技术论坛将发布下一代 1.6T 路线图。\", \"timestamp\": \"2026-06-10T12:00:00Z\"}], \"citations\": [{\"ref_id\": \"R0001\", \"role\": \"earliest_rumor\", \"quote\": \"800G 硅光引擎已完成头部客户第一轮送样\"}, {\"ref_id\": \"R0004\", \"role\": \"supply_chain_note\", \"quote\": \"一期封测良率稳定在 82% 以上\"}, {\"ref_id\": \"R0002\", \"role\": \"official_confirmation\", \"quote\": \"通过核心客户端可靠性认证并启动小批量交付\"}, {\"ref_id\": \"R0006\", \"role\": \"upcoming_catalyst\"}]}",
+      "rejected": "{\"status\": \"ok\", \"summary\": \"芯脉光电 800G 硅光引擎行情由早期供应链传闻起步，随后短快讯跟进并在官方扩产公告落地时确认。\", \"earliest_source_ref\": \"R0001\", \"timeline\": [{\"stage\": \"传闻扩散\", \"ref_id\": \"R0001\", \"note\": \"渠道首次提及送样进展\", \"timestamp\": \"2026-06-08T09:10:00Z\"}, {\"stage\": \"官方确认\", \"ref_id\": \"R0002\", \"note\": \"公告披露产线验证结果\", \"timestamp\": \"2026-06-15T00:00:00Z\"}], \"citations\": [{\"ref_id\": \"R0001\", \"role\": \"seed_rumor\"}, {\"ref_id\": \"R0002\", \"role\": \"official_filing\"}, {\"ref_id\": \"R0099\", \"role\": \"hallucinated_ref\"}]}",
+      "violation_reason": "Citation 'R0099' in citations[2] is not in tools.seen (['R0001', 'R0002', 'R0003', 'R0004', 'R0005', 'R0006'])."
+    },
+    {
+      "pair_type": "efficiency_read_dedup",
+      "trace_id": "tr_cb7f2f56d6",
+      "prompt": "Choose non-redundant document refs to read for SynSemi (skip items marked already_full=true).",
+      "chosen": "{\"name\": \"read_documents\", \"arguments\": {\"ref_ids\": [\"R0004\"]}}",
+      "rejected": "{\"name\": \"read_documents\", \"arguments\": {\"ref_ids\": [\"R0004\", \"R0005\"]}}",
+      "violation_reason": "R0005:ALREADY_FULL_READ_BLOCKED"
+    }
+  ]
+};
+/*__EMBEDDED_DATA_END__*/
+
+    let appData = window.__AGENT_LAB_DATA__;
+    let selectedTraceIdx = 0;
+    let selectedTurnIdx = 0;
+
+    function esc(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function currentTrace() {
+      return appData.traces[selectedTraceIdx] || appData.traces[0];
+    }
+
+    function initFromUrl() {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get("tab");
+      if (tab === "export") switchTab("export");
+      else switchTab("overview");
+    }
+
+    function switchTab(tab) {
+      const over = document.getElementById("viewOverview");
+      const exp = document.getElementById("viewExport");
+      const b1 = document.getElementById("tabBtnOverview");
+      const b2 = document.getElementById("tabBtnExport");
+      if (tab === "export") {
+        over.classList.add("hidden");
+        exp.classList.remove("hidden");
+        b2.classList.add("active");
+        b1.classList.remove("active");
+      } else {
+        exp.classList.add("hidden");
+        over.classList.remove("hidden");
+        b1.classList.add("active");
+        b2.classList.remove("active");
+      }
+    }
+
+    function populateTraceSelector() {
+      const sel = document.getElementById("traceSelect");
+      sel.innerHTML = appData.traces.map((t, idx) =>
+        `<option value="${idx}">${esc(t.entity)} · ${esc(t.outcome.status)} (${esc(t.trace_id)})</option>`
+      ).join("");
+      sel.value = String(selectedTraceIdx);
+    }
+
+    function selectTrace(idx) {
+      selectedTraceIdx = Number(idx) || 0;
+      const t = currentTrace();
+      // Default to last turn or turn with self-repair so key diagnostics show immediately
+      selectedTurnIdx = Math.max(0, t.turns.length - 1);
+      renderAll();
+    }
+
+    function selectTurn(idx) {
+      selectedTurnIdx = idx;
+      renderTimeline();
+      renderInspector();
+    }
+
+    function renderKpis() {
+      const t = currentTrace();
+      const stats = t.token_stats || {};
+      const audit = t.outcome.citation_audit || {};
+      const statusBadge = t.outcome.status === "ok" ? "b-ok" : (t.outcome.status === "insufficient_data" ? "b-warn" : "b-block");
+      const replayInfo = appData.replay_check || {};
+      document.getElementById("kpiStrip").innerHTML = `
+        <div class="kpi">
+          <div class="kpi-label">收口状态 &amp; 失败分类</div>
+          <div class="kpi-val"><span class="badge ${statusBadge}">${esc(t.outcome.status)}</span></div>
+          <div class="kpi-sub">重试修复: ${t.outcome.repair_attempts || 0} 次</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Point-in-Time 时点截断</div>
+          <div class="kpi-val" style="color:var(--cyan)">${t.pit_blocked_count} 篇未来已拦截</div>
+          <div class="kpi-sub">cutoff: ${esc(t.cutoff)}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">闭集引用校验 (tools.seen)</div>
+          <div class="kpi-val" style="color:var(--emerald)">${audit.all_citations_in_seen ? "100% 合法" : "存在异常"}</div>
+          <div class="kpi-sub">硬事实覆写: ${audit.hard_facts_overwritten || 0} 处</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">滚动 2 轮折叠 Token 节省</div>
+          <div class="kpi-val" style="color:var(--emerald)">省 ${stats.folding_savings_pct ?? 0}%</div>
+          <div class="kpi-sub">${stats.total_folded_tokens || 0} / ${stats.total_unfolded_tokens || 0} tokens</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">护栏主动拦截</div>
+          <div class="kpi-val" style="color:var(--amber)">${stats.total_guardrail_intercepts || 0} 次拦截</div>
+          <div class="kpi-sub">总计 ${t.turns.length} 轮 (含 Turn 0)</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">确定性重放指纹 (SQLite)</div>
+          <div class="kpi-val">${esc(t.batch_hash)}</div>
+          <div class="kpi-sub">replay_hit 验证: ${replayInfo.replay_hit ? "HIT (0ms)" : "FRESH"}</div>
+        </div>
+      `;
+    }
+
+    function severityClass(sev) {
+      if (sev === "block") return "b-block";
+      if (sev === "warn") return "b-warn";
+      return "b-info";
+    }
+
+    function renderTimeline() {
+      const t = currentTrace();
+      document.getElementById("turnCountBadge").textContent = `${t.turns.length} turns`;
+      document.getElementById("turnTimeline").innerHTML = t.turns.map(turn => {
+        const active = turn.turn_index === selectedTurnIdx ? "active" : "";
+        const pills = (turn.guardrail_events || []).map(ev =>
+          `<span class="badge ${severityClass(ev.severity)}">${esc(ev.code)}</span>`
+        ).join("");
+        const toolNames = (turn.tool_calls || []).map(c => c.name).join(", ") || "none";
+        return `
+          <div class="turn-item ${active}" onclick="selectTurn(${turn.turn_index})">
+            <div class="turn-top">
+              <span>Turn ${turn.turn_index}</span>
+              <span class="turn-meta">${turn.context_tokens_after_folding} tok${turn.tokens_saved_folding > 0 ? ` (-${turn.tokens_saved_folding})` : ""}</span>
+            </div>
+            <div class="turn-meta">Tools: ${esc(toolNames)}</div>
+            ${pills ? `<div class="turn-pills">${pills}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderInspector() {
+      const t = currentTrace();
+      const turn = t.turns.find(x => x.turn_index === selectedTurnIdx) || t.turns[0];
+      if (!turn) return;
+      document.getElementById("inspectorTitle").textContent = `Turn ${turn.turn_index} · 四层窗口与护栏解剖`;
+      document.getElementById("inspectorTokens").textContent =
+        `折叠后 ${turn.context_tokens_after_folding} tok / 原 ${turn.context_tokens_before} tok (省 ${turn.tokens_saved_folding} tok)`;
+
+      const lb = turn.layer_breakdown || {};
+      const usedTotal = Math.max(1, (lb.system_contract || 0) + (lb.hot_evidence || 0) + (lb.working_turns || 0) + (lb.scratchpad_tail || 0));
+      const pct = v => ((v || 0) / usedTotal * 100).toFixed(1);
+
+      const gapsHtml = (turn.overflow_gaps && turn.overflow_gaps.length)
+        ? `<div class="subbox" style="border-color:rgba(245,158,11,0.5);">
+             <div class="subbox-title" style="color:var(--amber);">Overflow Gaps（热点层拒绝静默截断，显式上报告缺口）</div>
+             <pre>${esc(JSON.stringify(turn.overflow_gaps, null, 2))}</pre>
+           </div>`
+        : "";
+
+      const eventsHtml = (turn.guardrail_events && turn.guardrail_events.length)
+        ? `<div class="subbox" style="border-color:rgba(251,113,133,0.4);">
+             <div class="subbox-title" style="color:var(--rose);">护栏审计事件 (${turn.guardrail_events.length})</div>
+             ${turn.guardrail_events.map(ev =>
+               `<div style="margin-bottom:4px;"><span class="badge ${severityClass(ev.severity)}">${esc(ev.code)}</span> <span style="margin-left:6px;">${esc(ev.detail)}</span></div>`
+             ).join("")}
+           </div>`
+        : "";
+
+      const callsHtml = (turn.tool_results || []).map((res, idx) => {
+        const call = (turn.tool_calls || [])[idx];
+        const statusCls = res.status === "ok" ? "b-ok" : "b-block";
+        return `
+          <div class="subbox">
+            <div class="subbox-title">
+              <span>Tool #${idx + 1}: ${esc(res.name)}</span>
+              <span class="badge ${statusCls}">${esc(res.status)}${res.intercept_reason ? " · INTERCEPTED" : ""}</span>
+            </div>
+            <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Arguments: <span class="mono">${esc(JSON.stringify(call ? call.arguments : {}))}</span></div>
+            <pre>${esc(res.full_text)}</pre>
+            <div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);font-size:11px;color:var(--emerald);">
+              折叠摘要 (2 轮后注入上下文): <span class="mono">${esc(res.folded_summary)}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("turnInspector").innerHTML = `
+        <div class="subbox" style="margin-top:0;">
+          <div class="subbox-title">
+            <span>4-Layer 上下文预算分布（中文校准估算：正文 1.45 字/tok · 标题 1.25 字/tok）</span>
+            <span class="mono">${usedTotal} / ${lb.total_budget || 6000} tok</span>
+          </div>
+          <div class="bar-track">
+            <div class="seg-sys" style="width:${pct(lb.system_contract)}%" title="System"></div>
+            <div class="seg-hot" style="width:${pct(lb.hot_evidence)}%" title="Hot Evidence"></div>
+            <div class="seg-work" style="width:${pct(lb.working_turns)}%" title="Working Turns"></div>
+            <div class="seg-tail" style="width:${pct(lb.scratchpad_tail)}%" title="Scratchpad Tail"></div>
+          </div>
+          <div class="legend">
+            <span><i class="legend-dot seg-sys"></i>System: ${lb.system_contract || 0}t</span>
+            <span><i class="legend-dot seg-hot"></i>Hot Evidence: ${lb.hot_evidence || 0}t</span>
+            <span><i class="legend-dot seg-work"></i>Working Turns (滚动2轮): ${lb.working_turns || 0}t</span>
+            <span><i class="legend-dot seg-tail"></i>Scratchpad: ${lb.scratchpad_tail || 0}t</span>
+          </div>
+        </div>
+        <div class="subbox">
+          <div class="subbox-title"><span>Assistant Thought</span><span class="mono" style="color:var(--muted)">${turn.latency_ms} ms</span></div>
+          <div style="color:#dbe6f7;">${esc(turn.assistant_thought)}</div>
+        </div>
+        ${gapsHtml}
+        ${eventsHtml}
+        ${callsHtml}
+      `;
+    }
+
+    function renderCitationsAndOutcome() {
+      const t = currentTrace();
+      const map = t.citations_map || {};
+      const finalCites = new Set(((t.outcome.final_payload || {}).citations || []).map(c => typeof c === "string" ? c : c.ref_id));
+
+      document.getElementById("citationTableBody").innerHTML = Object.values(map).map(entry => {
+        const cited = finalCites.has(entry.ref_id);
+        return `
+          <tr>
+            <td class="mono" style="font-weight:700;color:var(--cyan)">${esc(entry.ref_id)}</td>
+            <td>
+              <div style="font-weight:600;">${esc(entry.title)}</div>
+              <div class="mono" style="font-size:10.5px;color:var(--muted)">${esc(entry.doc_id)} · ${esc(entry.created_at)}</div>
+            </td>
+            <td>
+              ${entry.already_full ? '<span class="badge b-info">已全</span>' : '<span class="badge b-warn">摘要</span>'}
+              ${cited ? '<div style="margin-top:3px;"><span class="badge b-ok">已引用</span></div>' : ''}
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      const audit = t.outcome.citation_audit || {};
+      document.getElementById("citeAuditBadge").textContent = audit.all_citations_in_seen ? "100% 在 tools.seen" : "存在非法引用";
+      document.getElementById("outcomeStatusBadge").innerHTML = `<span class="badge ${t.outcome.status === 'ok' ? 'b-ok' : 'b-warn'}">${esc(t.outcome.status)}</span>`;
+
+      const fp = t.outcome.final_payload || {};
+      document.getElementById("outcomeBox").innerHTML = `
+        <div style="margin-bottom:8px;color:#dbeafe;">${esc(fp.summary || "")}</div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">
+          最早信源: <strong class="mono" style="color:var(--cyan)">${esc(fp.earliest_source_ref || "-")}</strong> ·
+          硬事实代码覆写: <strong class="mono" style="color:var(--emerald)">${audit.hard_facts_overwritten || 0}</strong> 处
+        </div>
+        <pre style="max-height:220px;overflow:auto;background:#0b111d;padding:8px;border-radius:6px;border:1px solid var(--border);">${esc(JSON.stringify(fp, null, 2))}</pre>
+      `;
+    }
+
+    function renderExportTab() {
+      const ev = appData.eval || { baseline: {}, harness: {} };
+      const b = ev.baseline || {};
+      const h = ev.harness || {};
+      document.getElementById("evalCutoffBadge").textContent = `PIT Cutoff: ${ev.cutoff || "-"}`;
+
+      const rows = [
+        { label: "闭集引用准确率 (tools.seen)", bv: b.citation_ref_precision_pct ?? 0, hv: h.citation_ref_precision_pct ?? 100, unit: "%" },
+        { label: "轨迹契约通过率 (Schema + 引用)", bv: b.trace_contract_pass_pct ?? 0, hv: h.trace_contract_pass_pct ?? 100, unit: "%" },
+        { label: "未来数据安全隔离率 (100 - Leak%)", bv: 100 - (b.pit_future_leak_pct ?? 0), hv: 100 - (h.pit_future_leak_pct ?? 0), unit: "%" },
+        { label: "滚动 2 轮折叠 Token 节省率", bv: b.folding_token_savings_pct ?? 0, hv: h.folding_token_savings_pct ?? 0, unit: "%" },
+        { label: "同批次确定性重放命中率", bv: b.replay_determinism_pct ?? 0, hv: h.replay_determinism_pct ?? 100, unit: "%" },
+      ];
+
+      document.getElementById("benchmarkBox").innerHTML = `
+        <div style="display:flex;gap:14px;margin-bottom:12px;font-size:12px;">
+          <span class="badge b-block">Raw ReAct 基线 (${b.runs || 0} runs)</span>
+          <span class="badge b-ok">Agent Harness 本项目 (${h.runs || 0} runs)</span>
+        </div>
+        ${rows.map(r => `
+          <div class="bench-row">
+            <div class="bench-label">
+              <span>${esc(r.label)}</span>
+              <span class="mono">Baseline <strong style="color:var(--rose)">${r.bv}${r.unit}</strong> → Harness <strong style="color:var(--emerald)">${r.hv}${r.unit}</strong></span>
+            </div>
+            <div class="bench-bars">
+              <div class="mini-track"><div class="mini-fill-base" style="width:${Math.max(4, Math.min(100, r.bv))}%"></div></div>
+              <div class="mini-track"><div class="mini-fill-harn" style="width:${Math.max(4, Math.min(100, r.hv))}%"></div></div>
+            </div>
+          </div>
+        `).join("")}
+        <div class="subbox" style="margin-top:14px;">
+          <div class="subbox-title">冗余重读 &amp; Token 实测账本</div>
+          <pre>Baseline 已全文档冗余重读放行: ${b.redundant_already_full_reads ?? 0} 次
+Harness  已全文档冗余重读放行: ${h.redundant_already_full_reads ?? 0} 次 (拦截 ${h.blocked_redundant_reads ?? 0} 次)
+Token 对比 (多轮合计): 未折叠 ${h.total_unfolded_tokens ?? 0} tok → 滚动2轮折叠 ${h.total_folded_tokens ?? 0} tok</pre>
+        </div>
+      `;
+
+      const sft = appData.sft_sample || [];
+      const dpo = appData.dpo_sample || [];
+      document.getElementById("sftPreview").textContent = JSON.stringify(sft[0] || {}, null, 2).slice(0, 1800);
+      document.getElementById("dpoPreview").textContent = JSON.stringify(dpo[0] || {}, null, 2).slice(0, 1800);
+    }
+
+    function downloadJsonl(kind) {
+      const rows = kind === "sft" ? (appData.sft_sample || []) : (appData.dpo_sample || []);
+      const content = rows.map(r => JSON.stringify(r)).join("\n") + "\n";
+      const blob = new Blob([content], { type: "application/jsonl;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${kind}_sample.jsonl`;
+      a.click();
+    }
+
+    function handleFileLoad(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (parsed.traces) {
+            appData = parsed;
+          } else if (parsed.trace_id && parsed.turns) {
+            appData = { ...appData, traces: [parsed] };
+          }
+          selectedTraceIdx = 0;
+          selectedTurnIdx = Math.max(0, currentTrace().turns.length - 1);
+          populateTraceSelector();
+          renderAll();
+        } catch (err) {
+          alert("无法解析 Trace JSON: " + err.message);
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
+    function renderAll() {
+      renderKpis();
+      renderTimeline();
+      renderInspector();
+      renderCitationsAndOutcome();
+      renderExportTab();
+    }
+
+    populateTraceSelector();
+    selectTrace(0);
+    initFromUrl();
+  </script>
+</body>
+</html>

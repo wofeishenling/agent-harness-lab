@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-harness-lab"
+version = "0.1.0"
+description = "Lightweight ReAct Agent Harness with Point-in-Time isolation, closed-set citation guardrails, 4-layer token budgeting, offline trajectory replay UI, and SFT/DPO trace export."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+  { name = "Xuqiang Cai", email = "wofeishenling@hotmail.com" },
+]
+dependencies = []
+
+[project.scripts]
+agent-harness = "agent_harness.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["agent_harness*"]

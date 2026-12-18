@@ -1,0 +1,27 @@
+{
+  "cutoff": "2026-06-10T12:00:00Z",
+  "baseline": {
+    "runs": 3,
+    "trace_contract_pass_pct": 0.0,
+    "citation_ref_precision_pct": 66.7,
+    "pit_future_leak_pct": 100.0,
+    "redundant_already_full_reads": 10,
+    "blocked_redundant_reads": 0,
+    "total_unfolded_tokens": 8620,
+    "total_folded_tokens": 8620,
+    "folding_token_savings_pct": 0.0,
+    "replay_determinism_pct": 0.0
+  },
+  "harness": {
+    "runs": 3,
+    "trace_contract_pass_pct": 100.0,
+    "citation_ref_precision_pct": 100.0,
+    "pit_future_leak_pct": 0.0,
+    "redundant_already_full_reads": 0,
+    "blocked_redundant_reads": 1,
+    "total_unfolded_tokens": 9064,
+    "total_folded_tokens": 8529,
+    "folding_token_savings_pct": 5.9,
+    "replay_determinism_pct": 100.0
+  }
+}
