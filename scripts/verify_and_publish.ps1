@@ -106,6 +106,13 @@ Invoke-HeadlessScreenshot -BrowserExe $browserPath -TargetUrl "${htmlUri}?tab=ex
 
 Write-Host "Captured screenshots:`n - $overviewPng`n - $exportPng" -ForegroundColor Green
 
+$gifScript = Join-Path $RepoRoot "scripts\build_demo_gif.py"
+if ((Test-Path $gifScript) -and (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+    Write-Host "Building animated walkthrough GIF..." -ForegroundColor Cyan
+    python $gifScript
+    Assert-LastExit "build_demo_gif"
+}
+
 Write-Host "`n[4/6] Optional local resume PDF rebuild..." -ForegroundColor Cyan
 if ($ResumeScript -and (Test-Path $ResumeScript)) {
     python $ResumeScript

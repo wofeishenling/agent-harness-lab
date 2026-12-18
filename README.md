@@ -6,6 +6,8 @@
 
 > **一个零外部依赖的轻量 ReAct Agent Harness 与离线轨迹回放诊断台**——专注解决长链路 Context 超窗、数据库 ID 外推编造、历史回测未来信息泄漏（Point-in-Time）、已读短文档重复拉取，以及过程校验后的 SFT/DPO 训练轨迹沉淀。
 
+![agent-lab 7步全流程交互演示](docs/assets/agent_lab_demo.gif)
+
 ---
 
 ## 为什么不套重框架，自己写 Harness？
@@ -140,8 +142,9 @@ agent-harness-lab/
 │   └── agent_lab.html    # 单文件离线轨迹回放诊断页
 ├── tests/
 │   └── test_harness.py   # 12 项 stdlib unittest 单元测试
-├── docs/                 # benchmark 输出与 UI 截图
+├── docs/                 # benchmark 输出、演示动图 (agent_lab_demo.gif) 与 UI 截图
 └── scripts/
+    ├── build_demo_gif.py       # 零依赖 7 幕全流程演示动图生成脚本 (Chrome + FFmpeg)
     └── verify_and_publish.ps1  # 一键单测、截图、刷新 README 与发布脚本
 ```
 

@@ -284,6 +284,58 @@
       cursor: pointer;
     }
     .btn-sm:hover { background: #223656; }
+
+    /* Optional URL-triggered walkthrough banner for demo recording (?step=...) */
+    .demo-banner {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      z-index: 999;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: rgba(10, 17, 32, 0.94);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(16, 185, 129, 0.18);
+      border-radius: 999px;
+      padding: 10px 22px;
+      min-width: 780px;
+      max-width: 92vw;
+      backdrop-filter: blur(10px);
+    }
+    .demo-pill {
+      background: linear-gradient(135deg, #0284c7, #10b981);
+      color: #f8fafc;
+      font-weight: 700;
+      font-size: 12.5px;
+      padding: 3px 11px;
+      border-radius: 999px;
+      white-space: nowrap;
+      letter-spacing: 0.3px;
+    }
+    .demo-text {
+      color: #f1f5f9;
+      font-size: 14px;
+      font-weight: 600;
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .demo-dots {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .demo-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #334155;
+    }
+    .demo-dot.done { background: #10b981; }
+    .demo-dot.cur { background: #38bdf8; width: 20px; border-radius: 999px; }
   </style>
 </head>
 <body>
@@ -383,6 +435,7 @@
     </section>
   </main>
 
+  <div id="demoBanner" class="demo-banner hidden"></div>
   <script>
     /*__EMBEDDED_DATA_START__*/
 window.__AGENT_LAB_DATA__ = {
@@ -1647,9 +1700,46 @@ window.__AGENT_LAB_DATA__ = {
 
     function initFromUrl() {
       const params = new URLSearchParams(window.location.search);
+      const traceParam = params.get("trace");
+      if (traceParam !== null && traceParam !== "") {
+        const idx = Math.max(0, Math.min(appData.traces.length - 1, Number(traceParam) || 0));
+        selectedTraceIdx = idx;
+        const sel = document.getElementById("traceSelect");
+        if (sel) sel.value = String(idx);
+        const t = currentTrace();
+        selectedTurnIdx = Math.max(0, t.turns.length - 1);
+      }
+      const turnParam = params.get("turn");
+      if (turnParam !== null && turnParam !== "") {
+        const t = currentTrace();
+        const tidx = Math.max(0, Math.min(t.turns.length - 1, Number(turnParam) || 0));
+        selectedTurnIdx = tidx;
+      }
+      renderAll();
+
       const tab = params.get("tab");
       if (tab === "export") switchTab("export");
       else switchTab("overview");
+
+      const stepText = params.get("step");
+      if (stepText) {
+        const stepIdx = Math.max(1, Number(params.get("stepIdx")) || 1);
+        const stepTotal = Math.max(stepIdx, Number(params.get("stepTotal")) || 7);
+        const banner = document.getElementById("demoBanner");
+        if (banner) {
+          let dotsHtml = "";
+          for (let i = 1; i <= stepTotal; i++) {
+            const cls = i < stepIdx ? "done" : (i === stepIdx ? "cur" : "");
+            dotsHtml += `<span class="demo-dot ${cls}"></span>`;
+          }
+          banner.innerHTML = `
+            <span class="demo-pill">STEP ${stepIdx} / ${stepTotal}</span>
+            <span class="demo-text">${esc(stepText)}</span>
+            <div class="demo-dots">${dotsHtml}</div>
+          `;
+          banner.classList.remove("hidden");
+        }
+      }
     }
 
     function switchTab(tab) {
